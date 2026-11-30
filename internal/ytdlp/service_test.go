@@ -1,7 +1,9 @@
-package ytdlp
+package ytdlp_test
 
 import (
 	"context"
+	"localsound-backend/internal/ytdlp"
+
 	"testing"
 	"time"
 
@@ -14,7 +16,7 @@ func TestService_Search_Integration(t *testing.T) {
 	}
 
 	logger := zap.NewNop().Sugar()
-	svc := NewService(false, "", logger)
+	svc := ytdlp.NewService(false, "", logger)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -41,5 +43,22 @@ func TestService_Search_Integration(t *testing.T) {
 			track.Duration,
 			track.URL,
 		)
+	}
+}
+
+func TestSearchYouTube_NoisyResults(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	logger := zap.NewNop().Sugar()
+	svc := ytdlp.NewService(false, "", logger)
+	// TVETH - Дом может возвращать реакции и разборы вместо самого трека
+	results, err := svc.SearchPlatform(context.Background(), ytdlp.PlatformYouTube, "TVETH, LIL SMOOKY, Boulevard Depo - Дом", 5)
+
+	if err != nil {
+		t.Fatalf("search failed: %v", err)
+	}
+	for i, item := range results {
+		t.Logf("[%d] title=%q duration=%.0fs url=%s", i, item.Title, item.Duration, item.URL)
 	}
 }

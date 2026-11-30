@@ -41,6 +41,7 @@ type SearchResultItem struct {
 	Duration  float64  `json:"duration"`
 	URL       string   `json:"url"`
 	Thumbnail string   `json:"thumbnail"`
+	HasDRM    bool     `json:"has_drm"`
 }
 
 type rawThumbnail struct {
@@ -93,7 +94,7 @@ func (s *Service) buildCommand(url string, options DownloadOptions, outputDir st
 
 	if options.ExtractAudio {
 		command = append(command, "-x")
-		format := options.AudioFormat
+		format := strings.ToLower(options.AudioFormat)
 		if format == "" {
 			format = "mp3"
 		}
@@ -133,21 +134,14 @@ func (s *Service) Download(ctx context.Context, url string, options DownloadOpti
 	defer cancel()
 
 	args := s.buildCommand(url, options, outputDir)
-	cmd := exec.CommandContext(execCtx, "yt-dlp", args...)
-
-	var stdoutBuf, stderrBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
-
-	s.logger.Infof("Executing yt-dlp for URL: %s (format: %s)", url, options.AudioFormat)
-
-	err := cmd.Run()
+	stdoutBytes, err := s.exec(execCtx, args)
 	if err != nil {
-		s.logger.Errorf("yt-dlp execution failed: %v, stderr: %s", err, stderrBuf.String())
-		return "", fmt.Errorf("yt-dlp failed: %w (stderr: %s)", err, strings.TrimSpace(stderrBuf.String()))
+		return "", err
 	}
 
-	stdoutLines := strings.Split(strings.TrimSpace(stdoutBuf.String()), "\n")
+	rawInput := string(stdoutBytes)
+
+	stdoutLines := strings.Split(strings.TrimSpace(rawInput), "\n")
 	var audioPath string
 	for i := len(stdoutLines) - 1; i >= 0; i-- {
 		line := strings.TrimSpace(stdoutLines[i])
@@ -160,7 +154,7 @@ func (s *Service) Download(ctx context.Context, url string, options DownloadOpti
 	}
 
 	if audioPath == "" {
-		return "", fmt.Errorf("downloaded audio file not found in yt-dlp output: %s", stdoutBuf.String())
+		return "", fmt.Errorf("downloaded audio file not found in yt-dlp output: %s", rawInput)
 	}
 
 	s.logger.Infof("Successfully downloaded audio: %s", audioPath)
@@ -227,6 +221,24 @@ func (s *Service) normalizeURL(platform Platform, webpageURL, id string) string 
 	default:
 		return webpageURL
 	}
+}
+
+func (s *Service) SearchPlatform(ctx context.Context, platform Platform, query string, limit int) ([]SearchResultItem, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	var prefix string
+	switch platform {
+	case PlatformSoundCloud:
+		prefix = "scsearch"
+	case PlatformYouTube:
+		prefix = "ytsearch"
+	default:
+		return nil, fmt.Errorf("unsupported platform: %s", platform)
+	}
+
+	target := fmt.Sprintf("%s%d:%s", prefix, limit, query)
+	return s.searchTarget(ctx, platform, target)
 }
 
 func (s *Service) searchTarget(ctx context.Context, platform Platform, target string) ([]SearchResultItem, error) {
