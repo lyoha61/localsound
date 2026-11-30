@@ -44,3 +44,15 @@ func (r *Repository) Create(ctx context.Context, f *SongFileEntity) error {
 
 	return nil
 }
+
+func (r *Repository) GetBySongID(ctx context.Context, songID uuid.UUID) (*SongFileEntity, error) {
+	var sf SongFileEntity
+	query := `
+		SELECT id, song_id, file_path, format, file_size, created_at, updated_at FROM song_files WHERE song_id = $1
+	`
+	if err := r.db.GetContext(ctx, &sf, query, songID); err != nil {
+		return nil, err
+	}
+
+	return &sf, nil
+}

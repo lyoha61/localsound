@@ -91,8 +91,10 @@ func main() {
 	downloadCtrl := download.NewController(downloadSvc, logger)
 
 	workerCtx, workerCancel := context.WithCancel(context.Background())
-	lyricsWorker := lyrics.NewWorker(lyricsSvc, cfg.LrclibWorkerInterval, logger)
-	go lyricsWorker.Start(workerCtx)
+	// lyricsWorker := lyrics.NewWorker(lyricsSvc, cfg.LrclibWorkerInterval, logger)
+	songWorker := song.NewWorker(songSvc, downloadSvc, logger)
+	// go lyricsWorker.Start(workerCtx)
+	go songWorker.Start(workerCtx)
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -103,7 +105,11 @@ func main() {
 
 		r.Get("/lyrics/search", lyricsCtrl.SearchLyricsLRCLIB)
 
+		r.Get("/songs", songCtrl.GetSongs)
 		r.Get("/songs/search", songCtrl.SearchSong)
+		r.Get("/songs/{id}/file", songCtrl.GetSongFile)
+
+		r.Post("/songs/import/spotify", songCtrl.ImportSpotify)
 	})
 
 	server := &http.Server{

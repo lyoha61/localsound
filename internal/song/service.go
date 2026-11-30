@@ -10,6 +10,7 @@ import (
 	"localsound-backend/internal/songfile"
 	"localsound-backend/internal/ytdlp"
 
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
 
@@ -24,9 +25,23 @@ type Service struct {
 }
 
 type ImportTask struct {
-	Format songfile.SongFormat
-	Artist string
-	Title  string
+	SpotifyID string
+	Format    songfile.SongFormat
+	Artist    string
+	Title     string
+	Album     string
+	Duration  int
+}
+
+type CreateSongParams struct {
+	AudioPath string
+	SpotifyID *string
+}
+
+type DownloadParams struct {
+	URL       string
+	Options   ytdlp.DownloadOptions
+	SpotifyID *string
 }
 
 func NewService(
@@ -48,10 +63,10 @@ func NewService(
 	}
 }
 
-func (s *Service) Create(ctx context.Context, audioPath string) (*SongEntity, error) {
-	meta, err := s.metadataService.GetData(audioPath)
+func (s *Service) Create(ctx context.Context, params CreateSongParams) (*SongEntity, error) {
+	meta, err := s.metadataService.GetData(params.AudioPath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to extract metadata from %s: %w", audioPath, err)
+		return nil, fmt.Errorf("failed to extract metadata from %s: %w", params.AudioPath, err)
 	}
 
 	format := songfile.ParseSongFormat(meta.Format)
@@ -66,10 +81,11 @@ func (s *Service) Create(ctx context.Context, audioPath string) (*SongEntity, er
 	}
 
 	songEntity := &SongEntity{
-		Title:    meta.Title,
-		Artist:   artistPtr,
-		Album:    albumPtr,
-		Duration: meta.Duration,
+		SpotifyID: params.SpotifyID,
+		Title:     meta.Title,
+		Artist:    artistPtr,
+		Album:     albumPtr,
+		Duration:  meta.Duration,
 	}
 
 	if err := s.songRepo.Create(ctx, songEntity); err != nil {
@@ -78,7 +94,7 @@ func (s *Service) Create(ctx context.Context, audioPath string) (*SongEntity, er
 
 	songFileEntity := &songfile.SongFileEntity{
 		SongID:   songEntity.ID,
-		FilePath: audioPath,
+		FilePath: params.AudioPath,
 		Format:   format,
 		FileSize: meta.FileSize,
 	}
@@ -91,7 +107,7 @@ func (s *Service) Create(ctx context.Context, audioPath string) (*SongEntity, er
 		s.logger.Errorf("Failed to queue lyrics creation for song %s: %v", songEntity.ID, err)
 	}
 
-	s.logger.Infof("Audio file %s saved in DB with song id=%s", filepath.Base(audioPath), songEntity.ID)
+	s.logger.Infof("Audio file %s saved in DB with song id=%s", filepath.Base(params.AudioPath), songEntity.ID)
 	return songEntity, nil
 }
 
@@ -104,35 +120,57 @@ func (s *Service) GetSongs(ctx context.Context) ([]SongDto, error) {
 	songs := make([]SongDto, 0, len(rawSongs))
 
 	for _, rawSong := range rawSongs {
-		song := SongDto{
-			Title:     rawSong.Title,
-			Artist:    rawSong.Artist,
-			Album:     rawSong.Album,
-			Duration:  rawSong.Duration,
-			CreatedAt: rawSong.CreatedAt,
-		}
-		songs = append(songs, song)
+		songs = append(songs, rawSong.ToDto())
 	}
 
 	return songs, nil
 }
 
-func (s *Service) QueueBatchImport(ctx context.Context, req ImportBatchRequest) error {
-	for _, track := range req.Tracks {
-		task := ImportTask{
-			Artist: track.Artist,
-			Title:  track.Title,
-			Format: req.Format,
+func (s *Service) GetFileBySongID(ctx context.Context, idStr string) (string, error) {
+	songUUID, err := uuid.Parse(idStr)
+	if err != nil {
+		return "", fmt.Errorf("invalid song id %q: %w", idStr, err)
+	}
+
+	sf, err := s.songFileRepo.GetBySongID(ctx, songUUID)
+	if err != nil {
+		return "", fmt.Errorf("failed to find song: %w", err)
+	}
+
+	return sf.FilePath, nil
+}
+
+func (s *Service) QueueBatchImport(ctx context.Context, tasks []ImportTask) error {
+	spotifyIDs := extractSpotifyIDs(tasks)
+
+	existingIDs, err := s.songRepo.FindExistsSpotifyIDs(ctx, spotifyIDs)
+	if err != nil {
+		s.logger.Warnf("Failed to check existing spotify IDs: %v", err)
+	}
+
+	existingMap := make(map[string]bool, len(existingIDs))
+	for _, id := range existingIDs {
+		existingMap[id] = true
+	}
+
+	queuedCount := 0
+	for _, task := range tasks {
+		if existingMap[task.SpotifyID] {
+			continue
 		}
 
 		select {
 		case s.importQueue <- task:
+			queuedCount++
 		case <-ctx.Done():
 			return ctx.Err()
 		default:
 			return errors.New("import queue is full")
 		}
 	}
+
+	s.logger.Infof("Queued %d new tracks for import (skipped %d already existing)",
+		queuedCount, len(tasks)-queuedCount)
 	return nil
 }
 
@@ -146,4 +184,15 @@ func (s *Service) SearchSongs(ctx context.Context, query string) ([]ytdlp.Search
 		return []ytdlp.SearchResultItem{}, nil
 	}
 	return resulst, nil
+}
+
+func extractSpotifyIDs(tasks []ImportTask) []string {
+	ids := make([]string, 0, len(tasks))
+	for _, task := range tasks {
+		if task.SpotifyID != "" {
+			ids = append(ids, task.SpotifyID)
+		}
+	}
+
+	return ids
 }

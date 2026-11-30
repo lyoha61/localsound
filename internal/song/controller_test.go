@@ -26,6 +26,14 @@ func (m *mockService) SearchSongs(ctx context.Context, query string) ([]ytdlp.Se
 	return m.searchResults, m.err
 }
 
+func (m *mockService) QueueBatchImport(ctx context.Context, tasks []song.ImportTask) error {
+	return nil
+}
+
+func (m *mockService) GetFileBySongID(ctx context.Context, idStr string) (string, error) {
+	return "", nil
+}
+
 func TestController_GetSongs(t *testing.T) {
 	svc := &mockService{
 		songs: []song.SongDto{
