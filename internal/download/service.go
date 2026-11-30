@@ -32,18 +32,23 @@ func NewService(
 	}
 }
 
-func (s *Service) Download(ctx context.Context, url string, options ytdlp.DownloadOptions) (string, error) {
+func (s *Service) Download(ctx context.Context, params song.DownloadParams) (string, error) {
 	outputDir := s.storageService.GetSongsDirectory()
 
-	audioPath, err := s.ytdlpService.Download(ctx, url, options, outputDir)
+	audioPath, err := s.ytdlpService.Download(ctx, params.URL, params.Options, outputDir)
 	if err != nil {
 		return "", fmt.Errorf("failed to download via yt-dlp: %w", err)
 	}
 
-	if _, err := s.songService.Create(ctx, audioPath); err != nil {
+	songParams := song.CreateSongParams{
+		AudioPath: audioPath,
+		SpotifyID: params.SpotifyID,
+	}
+
+	if _, err := s.songService.Create(ctx, songParams); err != nil {
 		s.logger.Errorf("Failed to persist song metadata for %s: %v", audioPath, err)
 	}
 
-	s.logger.Infof("URL processed: %s", url)
+	s.logger.Infof("URL processed: %s", params.URL)
 	return audioPath, nil
 }

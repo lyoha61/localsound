@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"localsound-backend/internal/song"
 	"localsound-backend/internal/songfile"
 	"localsound-backend/internal/ytdlp"
 
@@ -52,10 +52,15 @@ func (c *Controller) DownloadFromURL(w http.ResponseWriter, r *http.Request) {
 
 	options := ytdlp.DownloadOptions{
 		ExtractAudio: true,
-		AudioFormat:  strings.ToLower(string(body.Format)),
+		AudioFormat:  string(body.Format),
 	}
 
-	audioPath, err := c.service.Download(r.Context(), body.URL, options)
+	params := song.DownloadParams{
+		URL:     body.URL,
+		Options: options,
+	}
+
+	audioPath, err := c.service.Download(r.Context(), params)
 	if err != nil {
 		c.logger.Errorf("Download failed for URL %s: %v", body.URL, err)
 		http.Error(w, fmt.Sprintf(`{"error": "%s"}`, err.Error()), http.StatusInternalServerError)
