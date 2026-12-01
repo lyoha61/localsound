@@ -90,6 +90,8 @@ func (w *Worker) processTask(ctx context.Context, task ImportTask) {
 		if ytErr == nil && len(ytResults) > 0 {
 			params.URL = matchByDuration(ytResults, task.Duration).URL
 			filePath, err = w.downloadSvc.Download(ctx, params)
+		} else {
+			w.logger.Warnf("YouTube fallback found no results for %q (err: %v)", query, ytErr)
 		}
 	}
 

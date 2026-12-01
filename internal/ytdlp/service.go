@@ -161,7 +161,7 @@ func (s *Service) Download(ctx context.Context, url string, options DownloadOpti
 	return audioPath, nil
 }
 
-func (s *Service) SearchAll(ctx context.Context, query string, limitPerSource int) ([]SearchResultItem, error) {
+func (s *Service) SearchAll(ctx context.Context, rawQuery string, limitPerSource int) ([]SearchResultItem, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -169,6 +169,9 @@ func (s *Service) SearchAll(ctx context.Context, query string, limitPerSource in
 		source Platform
 		target string
 	}
+
+	before, _, _ := strings.Cut(rawQuery, "[")
+	query := strings.TrimSpace(before)
 
 	jobs := []searchJob{
 		{
@@ -185,17 +188,14 @@ func (s *Service) SearchAll(ctx context.Context, query string, limitPerSource in
 	var wg sync.WaitGroup
 
 	for _, job := range jobs {
-		wg.Add(1)
-		go func(j searchJob) {
-			defer wg.Done()
-
-			items, err := s.searchTarget(ctx, j.source, j.target)
+		wg.Go(func() {
+			items, err := s.searchTarget(ctx, job.source, job.target)
 			if err != nil {
-				s.logger.Warnf("Search failed for %s: %v", j.source, err)
+				s.logger.Warnf("Search failed for %s: %v", job.source, err)
 				return
 			}
 			resultsChan <- items
-		}(job)
+		})
 	}
 
 	wg.Wait()
@@ -223,7 +223,7 @@ func (s *Service) normalizeURL(platform Platform, webpageURL, id string) string 
 	}
 }
 
-func (s *Service) SearchPlatform(ctx context.Context, platform Platform, query string, limit int) ([]SearchResultItem, error) {
+func (s *Service) SearchPlatform(ctx context.Context, platform Platform, rawQuery string, limit int) ([]SearchResultItem, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -236,6 +236,9 @@ func (s *Service) SearchPlatform(ctx context.Context, platform Platform, query s
 	default:
 		return nil, fmt.Errorf("unsupported platform: %s", platform)
 	}
+
+	before, _, _ := strings.Cut(rawQuery, "[")
+	query := strings.TrimSpace(before)
 
 	target := fmt.Sprintf("%s%d:%s", prefix, limit, query)
 	return s.searchTarget(ctx, platform, target)
