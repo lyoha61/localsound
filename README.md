@@ -5,7 +5,7 @@ Backend для музыкального приложения LocalSound.
 ## Документация
 * [Flow скачивания песни по URL](docs/song-download-flow.md)
 * [Flow поиска текста песни](docs/lyrics-fetching-flow.md)
-
+* [Flow иморта песен со Spotify](docs/spotify-import-flow.md)
 ## Стек технологий
 * **Язык:** Go 1.26
 * **Роутер:** `github.com/go-chi/chi/v5`
